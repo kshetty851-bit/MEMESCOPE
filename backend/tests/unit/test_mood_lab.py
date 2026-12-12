@@ -1,5 +1,7 @@
 """Mood Lab: the live rules are the backtested thresholds, and P/L charges costs and funding."""
 
+from datetime import UTC, datetime
+
 from app.labs.mood import mood
 
 
@@ -35,3 +37,10 @@ def test_buzz_counts_trending_hours_by_symbol():
     assert mood.buzz_for("1000PEPEUSDT", snaps) == {"now": None, "h24": 0, "d7": 0}
     assert mood.buzz_for("PENGUUSDT", snaps[:3])["now"] == 7
     assert mood.buzz_for("DOGEUSDT", []) == {"now": None, "h24": 0, "d7": 0}
+
+
+def test_stale_signal_days_are_skipped_after_an_outage():
+    now = datetime(2026, 12, 12, 9, 33, tzinfo=UTC)
+    assert mood.stale("2026-12-02", now)
+    assert not mood.stale("2026-12-11", now)
+    assert not mood.stale("2026-12-10", now)

@@ -25,6 +25,7 @@ export interface MoodLab {
   updated_at: string | null; books: Record<string, Book>; open: Trade[]; closed: Trade[]; pulse: Pulse[];
   fng: { d: string; v: number; label: string }[]; backtest: Backtest[];
   trending?: Trending | null; buzz_hours?: number;
+  days?: Record<string, number | string>[]; missed_days?: string[];
 }
 
 const DUBAI = { timeZone: "Asia/Dubai" } as const;
@@ -171,6 +172,41 @@ export function MoodLabPage() {
           </table>
         </div>
       </section>
+
+      {d.days && d.days.length > 0 && (
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <h2 className="font-brand text-lg font-semibold text-ink">Day by day</h2>
+          <p className="mt-1 text-xs text-ink-faint">
+            Closed P/L per Dubai day, Shadow beside its random Ref.
+            {d.missed_days && d.missed_days.length > 0 && ` ${d.missed_days.length} signal days skipped while the server was down (${d.missed_days[0]} to ${d.missed_days[d.missed_days.length - 1]}).`}
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[28rem] text-sm">
+              <thead className="text-[11px] uppercase tracking-wider text-ink-faint">
+                <tr>
+                  <th className="py-1.5 pr-3 text-left font-normal">Day</th>
+                  <th className="py-1.5 pr-3 text-right font-normal">Trades</th>
+                  <th className="py-1.5 pr-3 text-right font-normal">Shadow</th>
+                  <th className="py-1.5 text-right font-normal">Ref</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line-subtle">
+                {d.days.map((r) => {
+                  const sh = Number(r.shadow ?? 0), rf = Number(r.ref_shadow ?? 0);
+                  return (
+                    <tr key={String(r.day)}>
+                      <td className="py-2 pr-3 text-ink">{new Date(`${r.day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...DUBAI })}</td>
+                      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink-dim">{Number(r.shadow_n ?? 0)}</td>
+                      <td className={`py-2 pr-3 text-right font-mono tabular-nums ${tone(sh)}`}>{usd(sh, true)}</td>
+                      <td className={`py-2 text-right font-mono tabular-nums ${tone(rf)}`}>{usd(rf, true)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {[["Open trades", d.open], ["Closed trades", d.closed]].map(([title, rows]) => (
         <section key={title as string} className="rounded-2xl border border-line bg-surface p-5">
