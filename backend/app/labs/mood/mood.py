@@ -39,6 +39,8 @@ METRICS = "mood:metrics:v1"        # hash: "SYM:YYYY-MM-DD" -> daily averages (o
 START_DAY = "2026-11-12"           # first signal day traded (UTC)
 CAPITAL, TICKET, COST = 1000.0, 50.0, 0.002
 HISTORY_DAYS = 100
+LATE = timedelta(minutes=30)       # a close this late (server down) is priced at its due minute, not now
+STALE_DAYS = 2                     # a signal day older than this when first seen is skipped, not traded late
 FILES_PER_RUN = 300
 FAPI = "https://fapi.binance.com"
 VISION = "https://data.binance.vision/data/futures/um/daily/metrics"
@@ -157,6 +159,17 @@ def buzz_for(sym: str, snaps: list[dict]) -> dict[str, Any]:
     return {"now": hits[-1][1], "h24": within(24), "d7": within(168)}
 
 
+def stale(d: str, now: datetime) -> bool:
+    """A signal day first seen after an outage: trading it now would enter days late."""
+    return d < (now - timedelta(days=STALE_DAYS)).strftime("%Y-%m-%d")
+
+
+async def _price_at(c: httpx.AsyncClient, sym: str, t: datetime) -> float | None:
+    """The 1-minute open at `t`: the price a close due then would have got."""
+    k = await _json(c, f"{FAPI}/fapi/v1/klines?symbol={sym}&interval=1m&startTime={int(t.timestamp() * 1000)}&limit=1")
+    return float(k[0][1]) if k else None
+
+
 def _day(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, UTC).date().isoformat()
 
@@ -213,17 +226,22 @@ async def refresh(redis: Any, now: datetime | None = None) -> dict[str, Any]:
 
     opened = closed = 0
     pos = state["positions"]
-    # close what is due, at the first mark after the hold
-    for p in pos:
-        if p.get("closed_at") or p["sym"] not in marks:
-            continue
-        if now >= datetime.fromisoformat(p["due_at"]):
-            t0 = datetime.fromisoformat(p["opened_at"]).timestamp() * 1000
-            fsum = sum(v for t, v in funding.get(p["sym"], []) if t0 < t <= now.timestamp() * 1000)
-            p.update(closed_at=now.isoformat(), exit=marks[p["sym"]], funding=fsum,
-                     ret=net(p["side"], p["entry"], marks[p["sym"]], fsum))
-            p["pnl_usd"] = TICKET * p["ret"]
-            closed += 1
+    # close what is due, at the first mark after the hold (or, after an outage, at the due minute)
+    async with httpx.AsyncClient(headers={"User-Agent": "memescope-mood-lab"}) as c:
+        for p in pos:
+            if p.get("closed_at") or p["sym"] not in marks:
+                continue
+            due = datetime.fromisoformat(p["due_at"])
+            if now >= due:
+                exit_, end = marks[p["sym"]], now
+                if now - due > LATE and (got := await _price_at(c, p["sym"], due)):
+                    exit_, end = got, due
+                t0 = datetime.fromisoformat(p["opened_at"]).timestamp() * 1000
+                fsum = sum(v for t, v in funding.get(p["sym"], []) if t0 < t <= end.timestamp() * 1000)
+                p.update(closed_at=end.isoformat(), exit=exit_, funding=fsum,
+                         ret=net(p["side"], p["entry"], exit_, fsum))
+                p["pnl_usd"] = TICKET * p["ret"]
+                closed += 1
 
     def cash(book: str) -> float:
         b = [p for p in pos if p["book"] == book]
@@ -247,6 +265,10 @@ async def refresh(redis: Any, now: datetime | None = None) -> dict[str, Any]:
             if not r["ready"]:
                 break                       # history still filling (or not published): wait
             if r["d"] < START_DAY or r["d"] <= state["processed"].get(sym, ""):
+                continue
+            if stale(r["d"], now):
+                state["processed"][sym] = r["d"]
+                state["missed_days"] = sorted(set(state.get("missed_days", [])) | {r["d"]})
                 continue
             rd = reading(rows, i)
             for book in BOOKS:
@@ -297,6 +319,13 @@ def board(state: dict[str, Any], snaps: list[dict] | None = None) -> dict[str, A
                       "ret": p.get("ret"), "pnl_usd": p.get("pnl_usd"),
                       "now": marks.get(p["sym"]) if not p.get("closed_at") else None}
     real = [p for p in pos if p["book"] in BOOKS]
+    days: dict[str, dict[str, Any]] = {}
+    for p in pos:                      # closed P/L per Dubai day, each book beside its Ref
+        if p.get("closed_at"):
+            d = (datetime.fromisoformat(p["closed_at"]) + timedelta(hours=4)).strftime("%Y-%m-%d")
+            row = days.setdefault(d, {"day": d})
+            row[p["book"]] = round(row.get(p["book"], 0) + p["pnl_usd"], 2)
+            row[p["book"] + "_n"] = row.get(p["book"] + "_n", 0) + 1
     return {"enabled": ENABLED, "start_day": START_DAY, "capital_usd": CAPITAL, "ticket_usd": TICKET,
             "holds": BOOKS, "updated_at": state.get("updated_at"), "books": books,
             "open": [show(p) for p in real if not p.get("closed_at")],
@@ -305,4 +334,6 @@ def board(state: dict[str, Any], snaps: list[dict] | None = None) -> dict[str, A
             "pulse": sorted(({**x, "buzz": buzz_for(x["sym"], snaps)} for x in state.get("pulse", [])),
                             key=lambda x: -(x["mood"] or 0)),
             "trending": snaps[-1] if snaps else None, "buzz_hours": len(snaps),
-            "fng": state.get("fng", [])[:14], "backtest": BACKTEST}
+            "fng": state.get("fng", [])[:14], "backtest": BACKTEST,
+            "days": sorted(days.values(), key=lambda r: r["day"], reverse=True),
+            "missed_days": state.get("missed_days", [])}
