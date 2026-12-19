@@ -91,7 +91,7 @@ export function SteadyLabPage() {
           </div>
           <h1 className="mt-1 font-brand text-3xl font-bold text-ink sm:text-4xl">Steady Lab</h1>
           <p className="mt-2 max-w-3xl text-sm text-ink-dim">
-            Two rules that were green in every month of the 1 Oct to 12 Dec search and still green in its last weeks, plus A+, a stricter A that skips the pools where A's rugs were.
+            Two rules that were green in every month of the 1 Oct to 12 Dec search and still green in its last weeks, plus A+, a stricter A that skips the pools where A&apos;s rugs were.
             Every day is priced the same way, past and live: from the DexScreener readings recorded for every graduation,
             with fees, price impact and rugs counted. Days up to 12 Dec are hindsight; from 19 Dec it is the real test.
             A book passes only if January and February are both green.
