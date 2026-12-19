@@ -1,0 +1,169 @@
+"""Steady Lab (Karthik, 2026-12-19: "i just want it profitable every month").
+
+Two paper books found by the 1 Oct - 12 Dec hindsight search
+(~/Claude/memescope-research/best-strategy/weekly.py), the only rules that were
+green in every month AND still green in the latest weeks:
+
+  A "Calm big pool":  pool >= $40k at 3 min, <= 20 sells in the last 5 min -> buy at 3 min, sell at 30 min
+  B "Mid pool":       pool $75k-150k at 45 s -> buy at 45 s, sell at 30 min
+
+Priced exactly as the search priced them, from the DexScreener readings the
+graduation lab already records (`grad_postgrad_samples`), so the history from
+1 Oct and the live days are the same calculation. A reading describes the
+market FEED_LAG_S earlier, so the reading for "offset t" is the first one at
+or after t + 27 s. Costs: 0.35% pool+protocol fee and ~0.2% network a side,
+price impact ~100/pool_usd a side. A pool drained under 30% of its entry depth
+is valued by the constant product; no reading at the exit counts as -90%.
+
+Flat $50 a trade, no cash limit (ponytail: the search had none either; add a
+cash queue if a book ever runs more than 10 trades at once for long).
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+KEY = "graduation:steady_lab:v1"
+DAYS_KEY = "graduation:steady_lab:days:v1"      # hash: finished Dubai day -> its trades (never expires)
+START = date(2026, 10, 1)                       # first Dubai day
+CAPITAL_USD, TICKET_USD = 500.0, 50.0
+DUBAI = timedelta(hours=4)
+LAG_S, EXIT_S = 27, 1800
+BACKFILL_PER_PASS = 20                          # ~3 s a day: one pass stays well inside the task limit
+
+BOOKS: dict[str, dict[str, Any]] = {
+    "A": {"name": "Calm big pool", "entry_s": 180, "min_pool": 40_000, "max_pool": None, "max_sells": 20,
+          "rule": "Pool $40k or more at 3 min and 20 sells or fewer so far: buy at 3 min, sell at 30 min."},
+    "B": {"name": "Mid pool", "entry_s": 45, "min_pool": 75_000, "max_pool": 150_000, "max_sells": None,
+          "rule": "Pool $75k to $150k at 45 s: buy at 45 s, sell at 30 min."},
+}
+
+_SQL = text("""
+with g as (select mint, ts t0 from grad_migrations
+           where pool = 'pump-amm' and ts >= :lo and ts < :hi)
+select g.mint, (select symbol from grad_tokens t where t.mint = g.mint) symbol, g.t0, o.off,
+       s.price_native, s.liquidity_usd, s.txns_m5_sells
+from g cross join unnest(array[45, 180, 1800]) o(off)
+cross join lateral (
+    select * from grad_postgrad_samples p
+    where p.mint = g.mint and p.source = 'dexscreener' and p.price_native > 0 and p.liquidity_usd > 0
+      and p.ts >= g.t0 + make_interval(secs => o.off + 27)
+      and p.ts <  g.t0 + make_interval(secs => o.off + 27 + greatest(60, o.off / 2))
+    order by p.ts limit 1) s
+""")
+
+
+def trade_return(pe: float, le: float, px: float | None, lx: float | None) -> float | None:
+    """The search's `returns()` for one coin; None = not tradeable (bad print)."""
+    if px is None:
+        return -0.9
+    if not (0.001 < px / pe < 20):
+        return None
+    if lx < 0.3 * le:
+        r = (lx / le) ** 2 - 1
+    else:
+        r = px / pe * (1 - (2 * 0.0035 + 2 * 0.002 + 100 / le + 100 / lx)) - 1
+    return max(-1.0, min(3.0, r))
+
+
+def picks(rows: list[Any]) -> list[dict[str, Any]]:
+    """Rows of (mint, symbol, t0, off, price, liq, sells) -> one trade per book that bought."""
+    coins: dict[str, dict[str, Any]] = defaultdict(dict)
+    for mint, sym, t0, off, pn, liq, sells in rows:
+        c = coins[mint]
+        c["sym"], c["t0"] = sym, t0
+        c[int(off)] = (float(pn), float(liq), None if sells is None else int(sells))
+    out = []
+    for mint, c in coins.items():
+        x = c.get(EXIT_S)
+        for book, b in BOOKS.items():
+            e = c.get(b["entry_s"])
+            if e is None:
+                continue
+            pe, le, sells = e
+            if le < b["min_pool"] or (b["max_pool"] and le >= b["max_pool"]):
+                continue
+            if b["max_sells"] is not None and (sells is None or sells > b["max_sells"]):
+                continue
+            r = trade_return(pe, le, x[0] if x else None, x[1] if x else None)
+            if r is None:
+                continue
+            out.append({"book": book, "mint": mint, "symbol": c["sym"],
+                        "at": (c["t0"] + timedelta(seconds=b["entry_s"])).isoformat(),
+                        "pool_usd": round(le), "pct": round(100 * r, 2), "pnl_usd": round(TICKET_USD * r, 2)})
+    return sorted(out, key=lambda t: t["at"])
+
+
+async def _day(db: AsyncSession, d: date) -> list[dict[str, Any]]:
+    lo = datetime(d.year, d.month, d.day, tzinfo=UTC) - DUBAI
+    rows = (await db.execute(_SQL, {"lo": lo, "hi": lo + timedelta(days=1)})).all()
+    return picks(rows)
+
+
+def _finished(d: date, now: datetime) -> bool:
+    """Every exit reading of the day's last graduation has had its window."""
+    end = datetime(d.year, d.month, d.day, tzinfo=UTC) - DUBAI + timedelta(days=1)
+    return now > end + timedelta(seconds=EXIT_S + LAG_S + 900 + 300)
+
+
+def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any]:
+    day_rows, months, books = [], {}, {}
+    for k in BOOKS:
+        books[k] = {**{f: BOOKS[k][f] for f in ("name", "rule")}, "trades": 0, "wins": 0, "rugs": 0,
+                    "pnl_usd": 0.0, "best_usd": 0.0, "worst_day_usd": 0.0, "green_months": 0, "months": 0}
+    for d in sorted(days):
+        row: dict[str, Any] = {"day": d}
+        for k in BOOKS:
+            ts = [t for t in days[d] if t["book"] == k]
+            pnl = round(sum(t["pnl_usd"] for t in ts), 2)
+            row[k] = {"trades": len(ts), "wins": sum(t["pnl_usd"] > 0 for t in ts), "pnl_usd": pnl}
+            b = books[k]
+            b["trades"] += len(ts)
+            b["wins"] += row[k]["wins"]
+            b["rugs"] += sum(t["pct"] <= -90 for t in ts)
+            b["pnl_usd"] += pnl
+            b["best_usd"] = max([b["best_usd"], *(t["pnl_usd"] for t in ts)])
+            b["worst_day_usd"] = min(b["worst_day_usd"], pnl)
+            m = months.setdefault(d[:7], {"month": d[:7], "days": [], **{x: {"trades": 0, "pnl_usd": 0.0} for x in BOOKS}})
+            m[k]["trades"] += len(ts)
+            m[k]["pnl_usd"] = round(m[k]["pnl_usd"] + pnl, 2)
+        months[d[:7]]["days"].append(row)
+        day_rows.append(row)
+    for m in months.values():
+        for k in BOOKS:
+            books[k]["months"] += 1
+            books[k]["green_months"] += m[k]["pnl_usd"] > 0
+    for b in books.values():
+        b["pnl_usd"] = round(b["pnl_usd"], 2)
+        b["balance_usd"] = round(CAPITAL_USD + b["pnl_usd"], 2)
+        b["without_best_usd"] = round(b["pnl_usd"] - b["best_usd"], 2)
+    recent = [t for d in sorted(days)[-2:] for t in days[d]][-40:]
+    return {"start": START.isoformat(), "capital_usd": CAPITAL_USD, "ticket_usd": TICKET_USD,
+            "hold_minutes": EXIT_S // 60, "computed_at": now.isoformat(), "books": books,
+            "months": [months[k] for k in sorted(months, reverse=True)], "recent": recent[::-1],
+            "days_done": len(days), "days_total": ((now + DUBAI).date() - START).days + 1}
+
+
+async def refresh(db: AsyncSession, redis: Any, now: datetime | None = None) -> dict[str, Any]:
+    """Finish up to BACKFILL_PER_PASS missing days (oldest first), redo today's, rebuild the board."""
+    now = now or datetime.now(UTC)
+    done = {k: json.loads(v) for k, v in (await redis.hgetall(DAYS_KEY)).items()}
+    today = (now + DUBAI).date()
+    todo = [START + timedelta(days=i) for i in range((today - START).days + 1)]
+    missing = [d for d in todo if d.isoformat() not in done and _finished(d, now)][:BACKFILL_PER_PASS]
+    for d in missing:
+        done[d.isoformat()] = trades = await _day(db, d)
+        await redis.hset(DAYS_KEY, d.isoformat(), json.dumps(trades))
+    days = dict(done)
+    for d in (today - timedelta(days=1), today):       # live days: recomputed every pass, never cached
+        if d >= START and d.isoformat() not in done:
+            days[d.isoformat()] = await _day(db, d)
+    b = board(days, now)
+    await redis.set(KEY, json.dumps(b), ex=3600)
+    return b

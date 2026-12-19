@@ -456,4 +456,15 @@ async def pool_lab_tick() -> dict[str, Any]:
             await redis.aclose()
     except Exception as exc:
         logger.warning("boost_lab_build_failed", error=str(exc)[:300])
+    try:   # Steady Lab (2026-12-19): its own try, so one lab's failure never blanks the other
+        from app.labs.graduation import steady_lab
+
+        async with SessionFactory() as session:
+            redis = Redis.from_url(settings.REDIS_URI, decode_responses=True)
+            try:
+                await steady_lab.refresh(session, redis)
+            finally:
+                await redis.aclose()
+    except Exception as exc:
+        logger.warning("steady_lab_build_failed", error=str(exc)[:300])
     return {"boost_coins": boost["coins_picked"] if boost else None}

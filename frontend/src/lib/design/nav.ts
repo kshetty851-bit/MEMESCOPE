@@ -98,6 +98,14 @@ export const NAV_GROUPS: NavGroup[] = [
         status: "ready",
         note: "Paper only. $10k-$30k pools seen within 30 s with 65% buys, sold at 4 minutes, $1,000 at $50.",
       },
+      // Karthik, 2026-12-19: "i just want it profitable every month".
+      {
+        href: "/steady-lab",
+        label: "Steady Lab",
+        icon: IconSpark,
+        status: "ready",
+        note: "Paper only. Two 30-minute rules from the history search, every month and day since 1 Oct.",
+      },
       // Karthik, 2026-11-12: the crowd's mood on big meme-coin futures.
       {
         href: "/mood-lab",

@@ -3236,6 +3236,21 @@ _BUYS_BEFORE_SQL = text("""
 """)
 
 
+@router.get("/steady-lab",
+            summary="Steady Lab: two 30-minute rules, priced from recorded readings since 1 Oct")
+async def steady_lab_view() -> dict[str, Any]:
+    """What the job runner last built; "computing" until its first pass."""
+    import json
+
+    from app.core.redis import init_redis
+    from app.labs.graduation import steady_lab
+
+    raw = await (await init_redis()).get(steady_lab.KEY)
+    if not raw:
+        return {"computing": True, "start": steady_lab.START.isoformat()}
+    return json.loads(raw)
+
+
 @router.get("/boost-lab",
             summary="Boost Lab: coins with a paid DexScreener profile or boosts, sold at 4m")
 async def boost_lab_view() -> dict[str, Any]:

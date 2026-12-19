@@ -103,6 +103,7 @@ describe("SidebarContent", () => {
       ["Karthik's Lab", "/karthik-lab"],
       ["Boost Lab", "/boost-lab"],
       ["Mood Lab", "/mood-lab"],
+      ["Steady Lab", "/steady-lab"],
       ["Real wallet", "/real-wallet"],
       ["HQ", "/hq"],
     ] as const) {
