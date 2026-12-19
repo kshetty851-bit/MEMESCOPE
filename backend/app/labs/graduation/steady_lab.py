@@ -132,7 +132,9 @@ def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any
         books[k] = {**{f: BOOKS[k][f] for f in ("name", "rule")}, "trades": 0, "wins": 0, "rugs": 0,
                     "pnl_usd": 0.0, "best_usd": 0.0, "worst_day_usd": 0.0, "green_months": 0, "months": 0}
     for d in sorted(days):
-        row: dict[str, Any] = {"day": d}
+        # Days the server missed are rebuilt from chain (research/steady/gap.py) and their trades carry
+        # src="chain": same rules, pool reserves instead of DexScreener readings, a few dollars a day off.
+        row: dict[str, Any] = {"day": d, "rebuilt": any(t.get("src") == "chain" for t in days[d])}
         for k in BOOKS:
             ts = [t for t in days[d] if t["book"] == k]
             pnl = round(sum(t["pnl_usd"] for t in ts), 2)
