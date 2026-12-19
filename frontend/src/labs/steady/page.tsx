@@ -17,7 +17,7 @@ interface Book {
   without_best_usd: number; worst_day_usd: number; green_months: number; months: number;
 }
 interface Cell { trades: number; pnl_usd: number; wins?: number }
-type Day = { day: string } & Record<(typeof KEYS)[number], Cell>;
+type Day = { day: string; rebuilt?: boolean } & Record<(typeof KEYS)[number], Cell>;
 type Month = { month: string; days: Day[] } & Record<(typeof KEYS)[number], Cell>;
 interface Trade { book: string; symbol: string | null; at: string; pool_usd: number; pct: number; pnl_usd: number }
 export interface SteadyLab {
@@ -108,7 +108,7 @@ export function SteadyLabPage() {
 
       <section className="rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-brand text-lg font-semibold text-ink">Month by month</h2>
-        <p className="mt-1 text-xs text-ink-faint">Tap a month to see its days (Dubai days, closed trades).</p>
+        <p className="mt-1 text-xs text-ink-faint">Tap a month to see its days (Dubai days, closed trades). ⛓ = rebuilt from the blockchain for hours the server was down (2–12 Dec, 18–19 Dec): same rules, accurate to a few dollars a day.</p>
         <div className="mt-3 space-y-2">
           {d.months.map((m, i) => (
             <details key={m.month} open={i === 0} className="group rounded-xl border border-line bg-sunken">
@@ -136,7 +136,7 @@ export function SteadyLabPage() {
                   <tbody className="divide-y divide-line-subtle">
                     {[...m.days].reverse().map((r) => (
                       <tr key={r.day}>
-                        <td className="py-2 pr-3 text-ink">{dayLabel(r.day)}</td>
+                        <td className="py-2 pr-3 text-ink">{dayLabel(r.day)}{r.rebuilt ? <span className="ml-1 text-ink-faint" title="Rebuilt from the blockchain while the server was down">⛓</span> : null}</td>
                         {KEYS.map((k) => <Pnl key={k} c={r[k]} />)}
                       </tr>
                     ))}
