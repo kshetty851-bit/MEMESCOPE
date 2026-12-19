@@ -35,7 +35,7 @@ DAYS_KEY = "graduation:steady_lab:days:v1"      # hash: finished Dubai day -> it
 # 30-minute reading (11-16 Sep missed 17-41% of them, which would price live coins as dead). September was
 # NOT in the search that chose these rules, so it is out-of-sample history.
 START = date(2026, 9, 17)                       # first Dubai day
-CAPITAL_USD, TICKET_USD = 500.0, 50.0
+CAPITAL_USD, TICKET_USD = 1000.0, 50.0          # Karthik 2026-12-20 "revise the lab to 1000$" (was $500)
 DUBAI = timedelta(hours=4)
 LAG_S, EXIT_S = 27, 1800
 BACKFILL_PER_PASS = 20                          # ~3 s a day: one pass stays well inside the task limit

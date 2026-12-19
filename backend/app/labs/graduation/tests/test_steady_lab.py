@@ -46,7 +46,7 @@ def test_board_rolls_days_into_months():
     assert b["months"][1]["A"] == {"trades": 2, "pnl_usd": 6.0}
     assert [d["day"] for d in b["months"][1]["days"]] == ["2026-10-30", "2026-10-31"]
     a = b["books"]["A"]
-    assert (a["pnl_usd"], a["balance_usd"], a["without_best_usd"], a["green_months"]) == (9.0, 509.0, -1.0, 2)
+    assert (a["pnl_usd"], a["balance_usd"], a["without_best_usd"], a["green_months"]) == (9.0, 1009.0, -1.0, 2)
     assert b["books"]["B"]["rugs"] == 1 and b["books"]["B"]["green_months"] == 0
 
 
