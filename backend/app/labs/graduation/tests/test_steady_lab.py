@@ -7,10 +7,10 @@ from app.labs.graduation import steady_lab as s
 T0 = datetime(2026, 10, 1, 8, tzinfo=UTC)
 
 
-def rows(mint, liq45, liq180, sells180, p_exit, liq_exit):
-    out = [(mint, "X", T0, 45, 1.0, liq45, 0), (mint, "X", T0, 180, 1.0, liq180, sells180)]
+def rows(mint, liq45, liq180, sells180, p_exit, liq_exit, buys180=0):
+    out = [(mint, "X", T0, 45, 1.0, liq45, 0, 0), (mint, "X", T0, 180, 1.0, liq180, sells180, buys180)]
     if p_exit is not None:
-        out.append((mint, "X", T0, 1800, p_exit, liq_exit, 0))
+        out.append((mint, "X", T0, 1800, p_exit, liq_exit, 0, 0))
     return out
 
 
@@ -19,6 +19,13 @@ def test_rules_pick_the_right_books():
                 + rows("b", 50_000, 50_000, 21, 1.1, 50_000)       # A refused: 21 sells; B: pool too small
                 + rows("c", 150_000, 150_000, 0, 1.1, 150_000))    # A yes; B no: $150k is outside $75-150k
     assert sorted((x["mint"], x["book"]) for x in t) == [("a", "A"), ("a", "B"), ("c", "A")]
+
+
+def test_strict_book_needs_75k_and_80pct_buys():
+    t = s.picks(rows("a", 0, 100_000, 5, 1.1, 100_000, buys180=20)     # 80% buys, $100k: A and A+
+                + rows("b", 0, 100_000, 6, 1.1, 100_000, buys180=20)   # 77% buys: A only
+                + rows("c", 0, 60_000, 0, 1.1, 60_000, buys180=50))    # $60k: A only
+    assert sorted((x["mint"], x["book"]) for x in t) == [("a", "A"), ("a", "A+"), ("b", "A"), ("c", "A")]
 
 
 def test_pricing_costs_drain_and_missing_exit():
@@ -48,3 +55,9 @@ def test_a_day_is_only_cached_once_every_exit_has_had_its_reading():
     end = datetime(2026, 10, 1, 20, tzinfo=UTC)            # 2 Oct 00:00 Dubai
     assert not s._finished(d, end + timedelta(minutes=30))
     assert s._finished(d, end + timedelta(hours=1))
+
+
+def test_a_coin_still_inside_its_hold_is_open_not_dead():
+    r = rows("a", 100_000, 100_000, 5, None, None)                     # no exit reading yet
+    assert s.picks(r, now=T0 + timedelta(minutes=20)) == []
+    assert [x["pct"] for x in s.picks(r, now=T0 + timedelta(hours=2))] == [-90.0, -90.0]
