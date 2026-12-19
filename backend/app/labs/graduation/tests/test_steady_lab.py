@@ -61,3 +61,9 @@ def test_a_coin_still_inside_its_hold_is_open_not_dead():
     r = rows("a", 100_000, 100_000, 5, None, None)                     # no exit reading yet
     assert s.picks(r, now=T0 + timedelta(minutes=20)) == []
     assert [x["pct"] for x in s.picks(r, now=T0 + timedelta(hours=2))] == [-90.0, -90.0]
+
+
+def test_a_day_rebuilt_from_chain_is_marked():
+    b = s.board({"2026-12-05": [{"book": "A", "pnl_usd": 1.0, "pct": 2.0, "src": "chain"}],
+                 "2026-12-14": [{"book": "A", "pnl_usd": 1.0, "pct": 2.0}]}, T0 + timedelta(days=80))
+    assert [(d["day"], d["rebuilt"]) for d in b["months"][0]["days"]] == [("2026-12-05", True), ("2026-12-14", False)]
