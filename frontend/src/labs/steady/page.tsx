@@ -2,7 +2,7 @@
 
 /**
  * Steady Lab (Karthik, 2026-12-19: "i just want it profitable every month").
- * Two 30-minute rules, priced from recorded DexScreener readings since 1 Oct;
+ * Two 30-minute rules, priced from recorded DexScreener readings since 17 Sep;
  * every month opens into its days. Paper only. Every figure is the API's
  * (`/labs/graduation/steady-lab`).
  */
@@ -80,20 +80,20 @@ export function SteadyLabPage() {
   });
   if (isLoading) return <p className="p-6 text-sm text-ink-dim">Loading…</p>;
   if (error || !d) return <p className="p-6 text-sm text-down">The Steady Lab could not be read.</p>;
-  if (d.computing) return <p className="p-6 text-sm text-ink-dim">Building the history from 1 Oct. Back in a few minutes.</p>;
+  if (d.computing) return <p className="p-6 text-sm text-ink-dim">Building the history from 17 Sep. Back in a few minutes.</p>;
   return (
     <div className="space-y-5 pb-12">
       <header className="relative overflow-hidden rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-accent/15 blur-3xl" />
         <div className="relative">
           <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Paper only · from 1 Oct · {usd(d.capital_usd)} a book at {usd(d.ticket_usd)} a trade · sold at {d.hold_minutes} min
+            Paper only · from {new Date(`${d.start}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · {usd(d.capital_usd)} a book at {usd(d.ticket_usd)} a trade · sold at {d.hold_minutes} min
           </div>
           <h1 className="mt-1 font-brand text-3xl font-bold text-ink sm:text-4xl">Steady Lab</h1>
           <p className="mt-2 max-w-3xl text-sm text-ink-dim">
             Two rules that were green in every month of the 1 Oct to 12 Dec search and still green in its last weeks, plus A+, a stricter A that skips the pools where A&apos;s rugs were.
             Every day is priced the same way, past and live: from the DexScreener readings recorded for every graduation,
-            with fees, price impact and rugs counted. Days up to 12 Dec are hindsight; from 19 Dec it is the real test.
+            with fees, price impact and rugs counted. September was not used to choose the rules, so it is a fair check; 1 Oct to 12 Dec is hindsight; from 19 Dec it is the real test.
             A book passes only if January and February are both green.
           </p>
           {d.days_done < d.days_total - 2 && (
