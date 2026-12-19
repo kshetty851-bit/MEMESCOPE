@@ -48,3 +48,9 @@ def test_a_day_is_only_cached_once_every_exit_has_had_its_reading():
     end = datetime(2026, 10, 1, 20, tzinfo=UTC)            # 2 Oct 00:00 Dubai
     assert not s._finished(d, end + timedelta(minutes=30))
     assert s._finished(d, end + timedelta(hours=1))
+
+
+def test_a_coin_still_inside_its_hold_is_open_not_dead():
+    r = rows("a", 100_000, 100_000, 5, None, None)                     # no exit reading yet
+    assert s.picks(r, now=T0 + timedelta(minutes=20)) == []
+    assert [x["pct"] for x in s.picks(r, now=T0 + timedelta(hours=2))] == [-90.0, -90.0]

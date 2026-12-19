@@ -72,8 +72,9 @@ def trade_return(pe: float, le: float, px: float | None, lx: float | None) -> fl
     return max(-1.0, min(3.0, r))
 
 
-def picks(rows: list[Any]) -> list[dict[str, Any]]:
-    """Rows of (mint, symbol, t0, off, price, liq, sells) -> one trade per book that bought."""
+def picks(rows: list[Any], now: datetime | None = None) -> list[dict[str, Any]]:
+    """Rows of (mint, symbol, t0, off, price, liq, sells) -> one trade per book that bought.
+    A coin whose exit reading can still arrive (before `now`) is open, not dead: left out."""
     coins: dict[str, dict[str, Any]] = defaultdict(dict)
     for mint, sym, t0, off, pn, liq, sells in rows:
         c = coins[mint]
@@ -82,6 +83,8 @@ def picks(rows: list[Any]) -> list[dict[str, Any]]:
     out = []
     for mint, c in coins.items():
         x = c.get(EXIT_S)
+        if x is None and now is not None and c["t0"] + timedelta(seconds=EXIT_S + LAG_S + 900) > now:
+            continue
         for book, b in BOOKS.items():
             e = c.get(b["entry_s"])
             if e is None:
@@ -100,10 +103,10 @@ def picks(rows: list[Any]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda t: t["at"])
 
 
-async def _day(db: AsyncSession, d: date) -> list[dict[str, Any]]:
+async def _day(db: AsyncSession, d: date, now: datetime | None = None) -> list[dict[str, Any]]:
     lo = datetime(d.year, d.month, d.day, tzinfo=UTC) - DUBAI
     rows = (await db.execute(_SQL, {"lo": lo, "hi": lo + timedelta(days=1)})).all()
-    return picks(rows)
+    return picks(rows, now)
 
 
 def _finished(d: date, now: datetime) -> bool:
@@ -163,7 +166,7 @@ async def refresh(db: AsyncSession, redis: Any, now: datetime | None = None) -> 
     days = dict(done)
     for d in (today - timedelta(days=1), today):       # live days: recomputed every pass, never cached
         if d >= START and d.isoformat() not in done:
-            days[d.isoformat()] = await _day(db, d)
+            days[d.isoformat()] = await _day(db, d, now)
     b = board(days, now)
     await redis.set(KEY, json.dumps(b), ex=3600)
     return b
