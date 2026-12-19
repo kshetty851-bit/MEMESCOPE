@@ -9,7 +9,7 @@ green in every month AND still green in the latest weeks:
 
 Priced exactly as the search priced them, from the DexScreener readings the
 graduation lab already records (`grad_postgrad_samples`), so the history from
-1 Oct and the live days are the same calculation. A reading describes the
+17 Sep and the live days are the same calculation. A reading describes the
 market FEED_LAG_S earlier, so the reading for "offset t" is the first one at
 or after t + 27 s. Costs: 0.35% pool+protocol fee and ~0.2% network a side,
 price impact ~100/pool_usd a side. A pool drained under 30% of its entry depth
@@ -31,7 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 KEY = "graduation:steady_lab:v1"
 DAYS_KEY = "graduation:steady_lab:days:v1"      # hash: finished Dubai day -> its trades (never expires)
-START = date(2026, 10, 1)                       # first Dubai day
+# Karthik, 2026-12-19 "put september details too": the first day the post-graduation recorder kept every
+# 30-minute reading (11-16 Sep missed 17-41% of them, which would price live coins as dead). September was
+# NOT in the search that chose these rules, so it is out-of-sample history.
+START = date(2026, 9, 17)                       # first Dubai day
 CAPITAL_USD, TICKET_USD = 500.0, 50.0
 DUBAI = timedelta(hours=4)
 LAG_S, EXIT_S = 27, 1800
