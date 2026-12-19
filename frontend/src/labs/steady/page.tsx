@@ -8,6 +8,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 
 import { api } from "@/lib/api-client";
 
@@ -16,16 +17,16 @@ interface Book {
   without_best_usd: number; worst_day_usd: number; green_months: number; months: number;
 }
 interface Cell { trades: number; pnl_usd: number; wins?: number }
-interface Day { day: string; A: Cell; B: Cell }
-interface Month { month: string; A: Cell; B: Cell; days: Day[] }
+type Day = { day: string } & Record<(typeof KEYS)[number], Cell>;
+type Month = { month: string; days: Day[] } & Record<(typeof KEYS)[number], Cell>;
 interface Trade { book: string; symbol: string | null; at: string; pool_usd: number; pct: number; pnl_usd: number }
 export interface SteadyLab {
   computing?: boolean; start: string; capital_usd: number; ticket_usd: number; hold_minutes: number; computed_at: string;
-  books: Record<"A" | "B", Book>; months: Month[]; recent: Trade[]; days_done: number; days_total: number;
+  books: Record<(typeof KEYS)[number], Book>; months: Month[]; recent: Trade[]; days_done: number; days_total: number;
 }
 
 const DUBAI = { timeZone: "Asia/Dubai" } as const;
-const KEYS = ["A", "B"] as const;
+const KEYS = ["A", "A+", "B"] as const;
 const usd = (v: number, signed = false) =>
   `${v < 0 ? "−" : signed && v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const tone = (v: number) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "text-ink-dim");
@@ -49,7 +50,7 @@ function BookCard({ k, b, capital }: { k: string; b: Book; capital: number }) {
         <span className="text-xs text-ink-faint">{b.green_months} of {b.months} months green</span>
       </div>
       <p className="mt-1 text-xs text-ink-dim">{b.rule}</p>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-2">
         <Fig label="Balance" value={usd(b.balance_usd)} cls={tone(b.balance_usd - capital)} />
         <Fig label="Profit" value={usd(b.pnl_usd, true)} cls={tone(b.pnl_usd)} />
         <Fig label="Without best trade" value={usd(b.without_best_usd, true)} cls={tone(b.without_best_usd)} />
@@ -90,7 +91,7 @@ export function SteadyLabPage() {
           </div>
           <h1 className="mt-1 font-brand text-3xl font-bold text-ink sm:text-4xl">Steady Lab</h1>
           <p className="mt-2 max-w-3xl text-sm text-ink-dim">
-            The two rules that were green in every month of the 1 Oct to 12 Dec search and still green in its last weeks.
+            Two rules that were green in every month of the 1 Oct to 12 Dec search and still green in its last weeks, plus A+, a stricter A that skips the pools where A's rugs were.
             Every day is priced the same way, past and live: from the DexScreener readings recorded for every graduation,
             with fees, price impact and rugs counted. Days up to 12 Dec are hindsight; from 19 Dec it is the real test.
             A book passes only if January and February are both green.
@@ -101,7 +102,7 @@ export function SteadyLabPage() {
         </div>
       </header>
 
-      <section className="grid gap-3 xl:grid-cols-2">
+      <section className="grid gap-3 xl:grid-cols-3">
         {KEYS.map((k) => <BookCard key={k} k={k} b={d.books[k]} capital={d.capital_usd} />)}
       </section>
 
@@ -120,22 +121,23 @@ export function SteadyLabPage() {
                 </span>
               </summary>
               <div className="overflow-x-auto border-t border-line-subtle px-3 pb-2">
-                <table className="w-full min-w-[26rem] text-sm">
+                <table className="w-full min-w-[34rem] text-sm">
                   <thead className="text-[11px] uppercase tracking-wider text-ink-faint">
                     <tr>
                       <th className="py-1.5 pr-3 text-left font-normal">Day</th>
-                      <th className="py-1.5 pr-3 text-right font-normal">A trades</th>
-                      <th className="py-1.5 pr-3 text-right font-normal">A</th>
-                      <th className="py-1.5 pr-3 text-right font-normal">B trades</th>
-                      <th className="py-1.5 pr-3 text-right font-normal">B</th>
+                      {KEYS.map((k) => (
+                        <Fragment key={k}>
+                          <th className="py-1.5 pr-3 text-right font-normal">{k} trades</th>
+                          <th className="py-1.5 pr-3 text-right font-normal">{k}</th>
+                        </Fragment>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line-subtle">
                     {[...m.days].reverse().map((r) => (
                       <tr key={r.day}>
                         <td className="py-2 pr-3 text-ink">{dayLabel(r.day)}</td>
-                        <Pnl c={r.A} />
-                        <Pnl c={r.B} />
+                        {KEYS.map((k) => <Pnl key={k} c={r[k]} />)}
                       </tr>
                     ))}
                   </tbody>

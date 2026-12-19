@@ -40,6 +40,12 @@ BACKFILL_PER_PASS = 20                          # ~3 s a day: one pass stays wel
 BOOKS: dict[str, dict[str, Any]] = {
     "A": {"name": "Calm big pool", "entry_s": 180, "min_pool": 40_000, "max_pool": None, "max_sells": 20,
           "rule": "Pool $40k or more at 3 min and 20 sells or fewer so far: buy at 3 min, sell at 30 min."},
+    # Karthik, 2026-12-19 "check more to get rid that worst day": 78 of A's 94 rugs were $40-75k pools, and
+    # a pool still >= 80% buys at 3 min dodged most of the rest. History: worst day -$383 -> -$37, red days
+    # -$1,507 -> -$108; 12-19 Dec -$121 -> -$29. Hindsight, so it runs beside A, not instead of it.
+    "A+": {"name": "Calm big pool, strict", "entry_s": 180, "min_pool": 75_000, "max_pool": None, "max_sells": 20,
+           "min_buy_share": 0.8,
+           "rule": "As A, but pool $75k or more and at least 80% of the last 5 min's trades buys."},
     "B": {"name": "Mid pool", "entry_s": 45, "min_pool": 75_000, "max_pool": 150_000, "max_sells": None,
           "rule": "Pool $75k to $150k at 45 s: buy at 45 s, sell at 30 min."},
 }
@@ -48,7 +54,7 @@ _SQL = text("""
 with g as (select mint, ts t0 from grad_migrations
            where pool = 'pump-amm' and ts >= :lo and ts < :hi)
 select g.mint, (select symbol from grad_tokens t where t.mint = g.mint) symbol, g.t0, o.off,
-       s.price_native, s.liquidity_usd, s.txns_m5_sells
+       s.price_native, s.liquidity_usd, s.txns_m5_sells, s.txns_m5_buys
 from g cross join unnest(array[45, 180, 1800]) o(off)
 cross join lateral (
     select * from grad_postgrad_samples p
@@ -73,13 +79,13 @@ def trade_return(pe: float, le: float, px: float | None, lx: float | None) -> fl
 
 
 def picks(rows: list[Any], now: datetime | None = None) -> list[dict[str, Any]]:
-    """Rows of (mint, symbol, t0, off, price, liq, sells) -> one trade per book that bought.
+    """Rows of (mint, symbol, t0, off, price, liq, sells, buys) -> one trade per book that bought.
     A coin whose exit reading can still arrive (before `now`) is open, not dead: left out."""
     coins: dict[str, dict[str, Any]] = defaultdict(dict)
-    for mint, sym, t0, off, pn, liq, sells in rows:
+    for mint, sym, t0, off, pn, liq, sells, buys in rows:
         c = coins[mint]
         c["sym"], c["t0"] = sym, t0
-        c[int(off)] = (float(pn), float(liq), None if sells is None else int(sells))
+        c[int(off)] = (float(pn), float(liq), None if sells is None else int(sells), int(buys or 0))
     out = []
     for mint, c in coins.items():
         x = c.get(EXIT_S)
@@ -89,10 +95,12 @@ def picks(rows: list[Any], now: datetime | None = None) -> list[dict[str, Any]]:
             e = c.get(b["entry_s"])
             if e is None:
                 continue
-            pe, le, sells = e
+            pe, le, sells, buys = e
             if le < b["min_pool"] or (b["max_pool"] and le >= b["max_pool"]):
                 continue
             if b["max_sells"] is not None and (sells is None or sells > b["max_sells"]):
+                continue
+            if b.get("min_buy_share") and (buys + (sells or 0) == 0 or buys / (buys + (sells or 0)) < b["min_buy_share"]):
                 continue
             r = trade_return(pe, le, x[0] if x else None, x[1] if x else None)
             if r is None:
