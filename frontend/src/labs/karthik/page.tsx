@@ -73,7 +73,7 @@ export function formatElapsed(ms: number): string {
   return days > 0 ? `${days}d ${clock}` : clock;
 }
 
-function useElapsed(startIso: string | undefined): string {
+export function useElapsed(startIso: string | undefined): string {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -114,7 +114,7 @@ function day(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-function Figure({
+export function Figure({
   label,
   value,
   sub,
@@ -284,8 +284,10 @@ export function FloorTest({ data }: { data: KarthikBook }) {
   );
 }
 
-export function Days({ days, judgeAt, trades, real = true }: {
+export function Days({ days, judgeAt, trades, real = true, mcaps = true }: {
   days: KarthikDay[]; judgeAt?: string; trades?: KarthikTrade[]; real?: boolean | string;
+  /** False where the lab keeps no market caps (Steady Lab): the two columns go. */
+  mcaps?: boolean;
 }) {
   const [open, setOpen] = useState<number | null>(null);
   if (days.length === 0) return null;
@@ -337,7 +339,7 @@ export function Days({ days, judgeAt, trades, real = true }: {
             } bg-ink/[0.02]${trades ? " cursor-pointer hover:border-accent/60" : ""}`}
           >
             <div className="text-[10px] uppercase tracking-wider text-ink-dim">
-              {d.running ? `Day ${d.n} · so far` : `Day ${d.n}`}
+              {d.label ?? `Day ${d.n}`}{d.running ? " · so far" : ""}
             </div>
             <div
               className={`mt-0.5 text-base font-semibold tabular-nums ${
@@ -363,7 +365,7 @@ export function Days({ days, judgeAt, trades, real = true }: {
     {shown ? (
       <div className="overflow-x-auto rounded-lg border border-line p-2" data-testid="day-trades">
         <div className="mb-1 flex items-center justify-between text-[11px] uppercase tracking-wider text-ink-2">
-          <span>Day {shown.n} · {inDay.length} trades · {inDay.filter((t) => (t as KarthikTrade & { rugged?: boolean }).rugged ?? Number(t.pct) <= -50).length} rugs</span>
+          <span>{shown.label ?? `Day ${shown.n}`} · {inDay.length} trades · {inDay.filter((t) => (t as KarthikTrade & { rugged?: boolean }).rugged ?? Number(t.pct) <= -50).length} rugs</span>
           <button type="button" className="text-accent hover:underline" onClick={() => setOpen(null)}>close</button>
         </div>
         {inDay.length === 0 ? (
@@ -375,14 +377,14 @@ export function Days({ days, judgeAt, trades, real = true }: {
                 <th className="py-1 pr-3 text-left font-normal">bought</th>
                 <th className="py-1 pr-3 text-left font-normal">coin</th>
                 <th className="py-1 pr-3 text-right font-normal">pool</th>
-                <McapHeads />
+                {mcaps ? <McapHeads /> : null}
                 <th className="py-1 pr-3 text-right font-normal">result</th>
                 <th className="py-1 text-right font-normal">money</th>
                 {real ? <th className="py-1 pl-3 text-right font-normal">{typeof real === "string" ? real : "real wallet"}</th> : null}
               </tr>
             </thead>
             <tbody>
-              {inDay.map((t) => <Row key={`${t.mint ?? t.symbol}-${t.opened_at}`} trade={t} real={real} />)}
+              {inDay.map((t) => <Row key={`${t.mint ?? t.symbol}-${t.opened_at}`} trade={t} real={real} mcaps={mcaps} />)}
             </tbody>
           </table>
         )}
@@ -487,7 +489,7 @@ export function McapHeads() {
   );
 }
 
-export function Row({ trade, real = true }: { trade: KarthikTrade; real?: boolean | string }) {
+export function Row({ trade, real = true, mcaps = true }: { trade: KarthikTrade; real?: boolean | string; mcaps?: boolean }) {
   const who = typeof real === "string" ? real : "main wallet";
   const pct = Number(trade.pct);
   return (
@@ -521,12 +523,14 @@ export function Row({ trade, real = true }: { trade: KarthikTrade; real?: boolea
       <td className="py-1.5 pr-3 text-right tabular-nums text-ink-dim">
         {trade.pool_usd ? usd(trade.pool_usd) : "—"}
       </td>
+      {mcaps ? <>
       <td className="py-1.5 pr-3 text-right tabular-nums text-ink-dim" data-testid="trade-mcap-open">
         {mcap(trade.mcap_open_usd)}
       </td>
       <td className="py-1.5 pr-3 text-right tabular-nums text-ink-dim" data-testid="trade-mcap-close">
         {mcap(trade.mcap_close_usd)}
       </td>
+      </> : null}
       <td
         className={`py-1.5 pr-3 text-right tabular-nums ${
           pct >= 0 ? "text-up" : "text-down"
@@ -1097,7 +1101,7 @@ export function PumpfunMoneyTable({ days, graduationSol }: {
   );
 }
 
-function PumpfunMoney() {
+export function PumpfunMoney() {
   const q = usePumpfunDays();
   if (!q.data) return null;
   return <PumpfunMoneyTable days={q.data.days} graduationSol={q.data.graduation_sol} />;
