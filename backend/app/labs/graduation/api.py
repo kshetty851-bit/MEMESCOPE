@@ -3237,7 +3237,7 @@ _BUYS_BEFORE_SQL = text("""
 
 
 @router.get("/steady-lab",
-            summary="Steady Lab: two 30-minute rules, priced from recorded readings since 17 Sep")
+            summary="Steady Lab: two 30-minute rules, priced from recorded readings since 1 Oct")
 async def steady_lab_view() -> dict[str, Any]:
     """What the job runner last built; "computing" until its first pass."""
     import json

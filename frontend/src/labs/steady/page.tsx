@@ -84,7 +84,7 @@ function RuleBook({ d, k }: { d: SteadyLab; k: Key }) {
     ["When it buys", "3 minutes after the coin graduates, once. Never later."],
     ["Only big pools", `The pool must hold ${k === "A+" ? "$75,000" : "$40,000"} or more at that moment.`],
     ["Only calm pools", "20 sells or fewer in the pool so far. A coin people are already selling is skipped."],
-    ...(k === "A+" ? [["Mostly buyers", "At least 80% of the pool's trades so far must be buys. This is what skips most of the rugs."] as [string, string]] : []),
+    ...(k === "A+" ? [["Mostly buyers", "At least 80% of the pool's trades so far must be buys."] as [string, string]] : []),
     ["Trade size", `${whole(d.ticket_usd)} on every coin, from a ${whole(d.capital_usd)} start. It can hold several coins at once, and is not stopped by running out of cash.`],
     ["Always sells", `Exactly ${d.hold_minutes} minutes after the coin graduated. No price target, no stop-loss — the clock decides.`],
     ["Costs counted", "Pool and network fees and the price impact of its own order, on both the buy and the sell."],
@@ -188,7 +188,7 @@ export function SteadyLabPage() {
   }
   // No start_dates = the server still holds the board from before 2026-12-20; its next pass (5 min) rebuilds it.
   if (data.computing || !data.books["A+"].start_dates) {
-    return <p className="p-6 text-sm text-ink-dim">Building the history from 17 Sep. Back in a few minutes.</p>;
+    return <p className="p-6 text-sm text-ink-dim">Building the history from 1 Oct. Back in a few minutes.</p>;
   }
   return (
     <div className="min-w-0 space-y-4">
@@ -243,8 +243,9 @@ function LabBody({ d }: { d: SteadyLab }) {
             passes only if January and February are both green. Paper only: this book holds no wallet and has never placed an order.
           </p>
           <p className="mt-1 max-w-[78ch] text-[12px] leading-relaxed text-ink-dim">
-            The rules were picked on 19 Dec after looking at 1 Oct to 12 Dec, so those days are hindsight. September was not
-            looked at first, so it is a fairer check. Only days from 20 Dec on truly test it.
+            <b className="text-down">Corrected on 20 Dec:</b> until then this page left out coins whose pool was drained to almost
+            nothing, which hid most rugs and showed big profits that were not real. Every rug now counts as a loss, and
+            September is gone because it could not be re-checked.
           </p>
           {d.days_done < d.days_total - 2 ? (
             <p className="mt-1 text-[12px] text-warn">Still filling in history: {d.days_done} of {d.days_total} days so far.</p>

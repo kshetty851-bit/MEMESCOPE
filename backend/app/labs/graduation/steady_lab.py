@@ -10,7 +10,7 @@ September, -$2,680 over 17 Sep - 19 Dec. Its trades stay in the saved days; noth
 
 Priced exactly as the search priced them, from the DexScreener readings the
 graduation lab already records (`grad_postgrad_samples`), so the history from
-17 Sep and the live days are the same calculation. A reading describes the
+1 Oct and the live days are the same calculation. A reading describes the
 market FEED_LAG_S earlier, so the reading for "offset t" is the first one at
 or after t + 27 s. Costs: 0.35% pool+protocol fee and ~0.2% network a side,
 price impact ~100/pool_usd a side. A pool drained under 30% of its entry depth
@@ -32,10 +32,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 KEY = "graduation:steady_lab:v1"
 DAYS_KEY = "graduation:steady_lab:days:v1"      # hash: finished Dubai day -> its trades (never expires)
-# Karthik, 2026-12-19 "put september details too": the first day the post-graduation recorder kept every
-# 30-minute reading (11-16 Sep missed 17-41% of them, which would price live coins as dead). September was
-# NOT in the search that chose these rules, so it is out-of-sample history.
-START = date(2026, 9, 17)                       # first Dubai day
+# 1 Oct: September (17-30) was shown until 2026-12-20, but its total rugs had been left out (see trade_return)
+# and its raw readings are deleted, so it cannot be repriced.
+START = date(2026, 10, 1)                       # first Dubai day
 CAPITAL_USD, TICKET_USD = 1000.0, 50.0          # Karthik 2026-12-20 "revise the lab to 1000$" (was $500)
 DUBAI = timedelta(hours=4)
 LAG_S, EXIT_S = 27, 1800
@@ -71,10 +70,13 @@ def trade_return(pe: float, le: float, px: float | None, lx: float | None) -> fl
     """The search's `returns()` for one coin; None = not tradeable (bad print)."""
     if px is None:
         return -0.9
-    if not (0.001 < px / pe < 20):
-        return None
-    if lx < 0.3 * le:
+    # Drained first. Until 2026-12-20 the bad-print check ran before this, and a pool drained to ~$0 has a price
+    # under a thousandth of the entry: total rugs were left out instead of lost (86 coins in November alone;
+    # 15 of 15 checked on chain were real). That hid every book's loss.
+    if lx < 0.3 * le and px / pe < 20:
         r = (lx / le) ** 2 - 1
+    elif not (0.001 < px / pe < 20):
+        return None
     else:
         r = px / pe * (1 - (2 * 0.0035 + 2 * 0.002 + 100 / le + 100 / lx)) - 1
     return max(-1.0, min(3.0, r))
@@ -188,7 +190,7 @@ def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any
 async def refresh(db: AsyncSession, redis: Any, now: datetime | None = None) -> dict[str, Any]:
     """Finish up to BACKFILL_PER_PASS missing days (oldest first), redo today's, rebuild the board."""
     now = now or datetime.now(UTC)
-    done = {k: json.loads(v) for k, v in (await redis.hgetall(DAYS_KEY)).items()}
+    done = {k: json.loads(v) for k, v in (await redis.hgetall(DAYS_KEY)).items() if k >= START.isoformat()}
     today = (now + DUBAI).date()
     todo = [START + timedelta(days=i) for i in range((today - START).days + 1)]
     missing = [d for d in todo if d.isoformat() not in done and _finished(d, now)][:BACKFILL_PER_PASS]
