@@ -1,11 +1,12 @@
 """Steady Lab (Karthik, 2026-12-19: "i just want it profitable every month").
 
-Two paper books found by the 1 Oct - 12 Dec hindsight search
-(~/Claude/memescope-research/best-strategy/weekly.py), the only rules that were
-green in every month AND still green in the latest weeks:
+From the 1 Oct - 12 Dec hindsight search (~/Claude/memescope-research/best-strategy/weekly.py):
 
-  A "Calm big pool":  pool >= $40k at 3 min, <= 20 sells in the last 5 min -> buy at 3 min, sell at 30 min
-  B "Mid pool":       pool $75k-150k at 45 s -> buy at 45 s, sell at 30 min
+  A  "Calm big pool":  pool >= $40k at 3 min, <= 20 sells in the last 5 min -> buy at 3 min, sell at 30 min
+  A+ the same, stricter: pool >= $75k and >= 80% buys
+
+B "Mid pool" ($75k-150k at 45 s) was deleted on 2026-12-20 (Karthik: "delete b mid pool"): -$4,166 in
+September, -$2,680 over 17 Sep - 19 Dec. Its trades stay in the saved days; nothing reads them.
 
 Priced exactly as the search priced them, from the DexScreener readings the
 graduation lab already records (`grad_postgrad_samples`), so the history from
@@ -41,16 +42,14 @@ LAG_S, EXIT_S = 27, 1800
 BACKFILL_PER_PASS = 20                          # ~3 s a day: one pass stays well inside the task limit
 
 BOOKS: dict[str, dict[str, Any]] = {
-    "A": {"name": "Calm big pool", "entry_s": 180, "min_pool": 40_000, "max_pool": None, "max_sells": 20,
+    "A": {"name": "Calm big pool", "entry_s": 180, "min_pool": 40_000, "max_sells": 20,
           "rule": "Pool $40k or more at 3 min and 20 sells or fewer so far: buy at 3 min, sell at 30 min."},
     # Karthik, 2026-12-19 "check more to get rid that worst day": 78 of A's 94 rugs were $40-75k pools, and
     # a pool still >= 80% buys at 3 min dodged most of the rest. History: worst day -$383 -> -$37, red days
     # -$1,507 -> -$108; 12-19 Dec -$121 -> -$29. Hindsight, so it runs beside A, not instead of it.
-    "A+": {"name": "Calm big pool, strict", "entry_s": 180, "min_pool": 75_000, "max_pool": None, "max_sells": 20,
+    "A+": {"name": "Calm big pool, strict", "entry_s": 180, "min_pool": 75_000, "max_sells": 20,
            "min_buy_share": 0.8,
            "rule": "As A, but pool $75k or more and at least 80% of the last 5 min's trades buys."},
-    "B": {"name": "Mid pool", "entry_s": 45, "min_pool": 75_000, "max_pool": 150_000, "max_sells": None,
-          "rule": "Pool $75k to $150k at 45 s: buy at 45 s, sell at 30 min."},
 }
 
 _SQL = text("""
@@ -58,7 +57,7 @@ with g as (select mint, ts t0 from grad_migrations
            where pool = 'pump-amm' and ts >= :lo and ts < :hi)
 select g.mint, (select symbol from grad_tokens t where t.mint = g.mint) symbol, g.t0, o.off,
        s.price_native, s.liquidity_usd, s.txns_m5_sells, s.txns_m5_buys
-from g cross join unnest(array[45, 180, 1800]) o(off)
+from g cross join unnest(array[180, 1800]) o(off)
 cross join lateral (
     select * from grad_postgrad_samples p
     where p.mint = g.mint and p.source = 'dexscreener' and p.price_native > 0 and p.liquidity_usd > 0
@@ -99,11 +98,9 @@ def picks(rows: list[Any], now: datetime | None = None) -> list[dict[str, Any]]:
             if e is None:
                 continue
             pe, le, sells, buys = e
-            if le < b["min_pool"] or (b["max_pool"] and le >= b["max_pool"]):
+            if le < b["min_pool"] or sells is None or sells > b["max_sells"]:
                 continue
-            if b["max_sells"] is not None and (sells is None or sells > b["max_sells"]):
-                continue
-            if b.get("min_buy_share") and (buys + (sells or 0) == 0 or buys / (buys + (sells or 0)) < b["min_buy_share"]):
+            if b.get("min_buy_share") and (buys + sells == 0 or buys / (buys + sells) < b["min_buy_share"]):
                 continue
             r = trade_return(pe, le, x[0] if x else None, x[1] if x else None)
             if r is None:
@@ -126,11 +123,34 @@ def _finished(d: date, now: datetime) -> bool:
     return now > end + timedelta(seconds=EXIT_S + LAG_S + 900 + 300)
 
 
+def run(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    """One book started with CAPITAL_USD at the first of these trades. A trade counts when it is bought."""
+    bal = low = CAPITAL_USD
+    for t in trades:
+        bal += t["pnl_usd"]
+        low = min(low, bal)
+    return {"balance_usd": round(bal, 2), "pnl_usd": round(bal - CAPITAL_USD, 2), "lowest_usd": round(low, 2),
+            "trades": len(trades), "rugs": sum(t["pct"] <= -90 for t in trades)}
+
+
+def start_dates(days: dict[str, list[dict[str, Any]]], book: str, now: datetime) -> list[dict[str, Any]]:
+    """The same book started fresh on the first day of each month, newest first."""
+    firsts = sorted({min(d for d in days if d[:7] == m) for m in {d[:7] for d in days}}, reverse=True)
+    out = []
+    for f in firsts:
+        start = datetime.fromisoformat(f).replace(tzinfo=UTC) - DUBAI
+        ts = [t for d in sorted(days) if d >= f for t in days[d] if t["book"] == book]
+        out.append({"start": start.isoformat(), "days": round((now - start).total_seconds() / 86400, 1), **run(ts)})
+    return out
+
+
 def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any]:
     day_rows, months, books = [], {}, {}
     for k in BOOKS:
         books[k] = {**{f: BOOKS[k][f] for f in ("name", "rule")}, "trades": 0, "wins": 0, "rugs": 0,
-                    "pnl_usd": 0.0, "best_usd": 0.0, "worst_day_usd": 0.0, "green_months": 0, "months": 0}
+                    "pnl_usd": 0.0, "best_usd": 0.0, "worst_day_usd": 0.0, "green_months": 0, "months": 0,
+                    "lowest_usd": run([t for d in sorted(days) for t in days[d] if t["book"] == k])["lowest_usd"],
+                    "start_dates": start_dates(days, k, now)}
     for d in sorted(days):
         # Days the server missed are rebuilt from chain (research/steady/gap.py) and their trades carry
         # src="chain": same rules, pool reserves instead of DexScreener readings, a few dollars a day off.
@@ -138,11 +158,12 @@ def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any
         for k in BOOKS:
             ts = [t for t in days[d] if t["book"] == k]
             pnl = round(sum(t["pnl_usd"] for t in ts), 2)
-            row[k] = {"trades": len(ts), "wins": sum(t["pnl_usd"] > 0 for t in ts), "pnl_usd": pnl}
+            row[k] = {"trades": len(ts), "wins": sum(t["pnl_usd"] > 0 for t in ts),
+                      "rugs": sum(t["pct"] <= -90 for t in ts), "pnl_usd": pnl}
             b = books[k]
             b["trades"] += len(ts)
             b["wins"] += row[k]["wins"]
-            b["rugs"] += sum(t["pct"] <= -90 for t in ts)
+            b["rugs"] += row[k]["rugs"]
             b["pnl_usd"] += pnl
             b["best_usd"] = max([b["best_usd"], *(t["pnl_usd"] for t in ts)])
             b["worst_day_usd"] = min(b["worst_day_usd"], pnl)
@@ -159,11 +180,9 @@ def board(days: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any
         b["pnl_usd"] = round(b["pnl_usd"], 2)
         b["balance_usd"] = round(CAPITAL_USD + b["pnl_usd"], 2)
         b["without_best_usd"] = round(b["pnl_usd"] - b["best_usd"], 2)
-    recent = [t for d in sorted(days)[-2:] for t in days[d]][-40:]
     return {"start": START.isoformat(), "capital_usd": CAPITAL_USD, "ticket_usd": TICKET_USD,
             "hold_minutes": EXIT_S // 60, "computed_at": now.isoformat(), "books": books,
-            "months": [months[k] for k in sorted(months, reverse=True)], "recent": recent[::-1],
-            "days_done": len(days), "days_total": ((now + DUBAI).date() - START).days + 1}
+            "months": [months[k] for k in sorted(months, reverse=True)], "days_done": len(days), "days_total": ((now + DUBAI).date() - START).days + 1}
 
 
 async def refresh(db: AsyncSession, redis: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -181,5 +200,14 @@ async def refresh(db: AsyncSession, redis: Any, now: datetime | None = None) -> 
         if d >= START and d.isoformat() not in done:
             days[d.isoformat()] = await _day(db, d, now)
     b = board(days, now)
+    b["live"] = {d: t for d, t in days.items() if d not in done}     # not saved yet: month() adds them
     await redis.set(KEY, json.dumps(b), ex=3600)
     return b
+
+
+async def month(redis: Any, m: str) -> list[dict[str, Any]]:
+    """Every trade of one Dubai month ("2026-12"), newest first: the saved days plus the live ones."""
+    live = json.loads(await redis.get(KEY) or "{}").get("live", {})
+    days = {**live, **{d: json.loads(v) for d, v in (await redis.hgetall(DAYS_KEY)).items()}}
+    ts = [t for d, v in days.items() if d.startswith(m) for t in v if t["book"] in BOOKS]
+    return sorted(ts, key=lambda t: t["at"], reverse=True)

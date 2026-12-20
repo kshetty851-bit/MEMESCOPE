@@ -143,6 +143,8 @@ export interface KarthikBook {
 /** One 24-hour period since the book opened, newest first. */
 export interface KarthikDay {
   n: number;
+  /** Shown instead of "Day n" when set (Steady Lab shows the date). */
+  label?: string;
   from: string;
   to: string;
   /** True for the period still in progress, which is not yet a full day. */

@@ -19,9 +19,9 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from math import sqrt
 from statistics import fmean, pstdev
-from typing import Any, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -3237,7 +3237,7 @@ _BUYS_BEFORE_SQL = text("""
 
 
 @router.get("/steady-lab",
-            summary="Steady Lab: two 30-minute rules, priced from recorded readings since 1 Oct")
+            summary="Steady Lab: two 30-minute rules, priced from recorded readings since 17 Sep")
 async def steady_lab_view() -> dict[str, Any]:
     """What the job runner last built; "computing" until its first pass."""
     import json
@@ -3248,7 +3248,17 @@ async def steady_lab_view() -> dict[str, Any]:
     raw = await (await init_redis()).get(steady_lab.KEY)
     if not raw:
         return {"computing": True, "start": steady_lab.START.isoformat()}
-    return json.loads(raw)
+    b = json.loads(raw)
+    b.pop("live", None)
+    return b
+
+
+@router.get("/steady-lab/trades", summary="Steady Lab: every trade of one Dubai month, newest first")
+async def steady_lab_trades(month: Annotated[str, Query(pattern=r"^\d{4}-\d{2}$")]) -> dict[str, Any]:
+    from app.core.redis import init_redis
+    from app.labs.graduation import steady_lab
+
+    return {"month": month, "trades": await steady_lab.month(await init_redis(), month)}
 
 
 @router.get("/boost-lab",
