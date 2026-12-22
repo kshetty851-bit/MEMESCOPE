@@ -32,6 +32,8 @@ def test_pricing_costs_drain_and_missing_exit():
     r = s.trade_return(1.0, 100_000, 1.1, 100_000)
     assert abs(r - (1.1 * (1 - (0.011 + 0.002)) - 1)) < 1e-9
     assert s.trade_return(1.0, 100_000, 1.0, 20_000) == (0.2 ** 2) - 1   # drained: constant product
+    assert s.trade_return(1.0, 100_000, 1e-5, 50) < -0.99                # drained to ~$0: a rug, not a bad print
+    assert s.trade_return(1.0, 100_000, 1e-5, 100_000) is None           # full pool at a silly price: bad print
     assert s.trade_return(1.0, 100_000, None, None) == -0.9              # no exit reading = dead
     assert s.trade_return(1.0, 100_000, 25.0, 100_000) is None           # bad print: not traded
     assert s.trade_return(1.0, 100_000, 5.0, 100_000) == 3.0             # clipped
